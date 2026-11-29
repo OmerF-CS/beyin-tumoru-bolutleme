@@ -1,0 +1,6 @@
+# İSTEĞE BAĞLI: derin öğrenme karşılaştırması (U-Net modelleri) için.
+# Klasik hat bunlar olmadan çalışır. GPU'lu kurulum için kurulum.bat dl kullanın
+# veya önce https://pytorch.org/get-started/locally/ adresindeki komutla torch'u kurun.
+torch>=2.1
+torchvision>=0.16
+segmentation-models-pytorch>=0.3.3

@@ -76,13 +76,29 @@ TEST_RATIO = 0.15
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
 
+# Klasik bilgisayarlı görü yöntemleri (derin öğrenme yok, eğitim yok).
+KLASIK_YONTEMLER = ["otsu", "kmeans", "asimetri", "watershed", "chan_vese"]
+# El yapımı öznitelik + Random Forest (klasik makine öğrenmesi, CPU'da eğitilir).
+RF_YONTEMI = "rf"
+# İsteğe bağlı derin öğrenme modelleri (PyTorch ve tercihen GPU gerekir).
 MODEL_NAMES = ["unet", "attention_unet", "resnet34_unet"]
 
 MODEL_LABELS = {
-    "otsu": "Otsu eşikleme (klasik)",
+    "otsu": "Çok seviyeli Otsu",
+    "kmeans": "K-ortalamalar",
+    "asimetri": "Asimetri + histerezis",
+    "watershed": "Asimetri + watershed",
+    "chan_vese": "Asimetri + Chan–Vese",
+    "rf": "Öznitelik + Random Forest",
     "unet": "U-Net (sıfırdan)",
     "attention_unet": "Attention U-Net",
     "resnet34_unet": "U-Net + ResNet34 (ImageNet)",
+}
+
+YONTEM_TURU = {
+    **{k: "Klasik (öğrenmesiz)" for k in KLASIK_YONTEMLER},
+    "rf": "Klasik makine öğrenmesi",
+    **{k: "Derin öğrenme (isteğe bağlı)" for k in MODEL_NAMES},
 }
 
 # Bir kesitte "tümör var" demek için gereken en az piksel sayısı

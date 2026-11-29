@@ -1,15 +1,10 @@
 #!/usr/bin/env bash
-# Tüm deney hattını sırayla çalıştırır (Linux/macOS).
+# Klasik bilgisayarlı görü deneyi (Linux/macOS). GPU gerekmez.
 set -e
 cd "$(dirname "$0")"
 [ -f venv/bin/activate ] && source venv/bin/activate
-if ls checkpoints/*.pt > /dev/null 2>&1; then
-  read -p "UYARI: checkpoints/ içindeki modellerin üzerine yazılacak. Devam? [e/H] " ans
-  [ "$ans" = "e" ] || exit 1
-fi
-echo "=== 1/5 Veri keşfi ===";                 python explore_data.py
-echo "=== 2/5 U-Net (sıfırdan) eğitimi ===";    python train.py --model unet --epochs 40
-echo "=== 3/5 Attention U-Net eğitimi ===";     python train.py --model attention_unet --epochs 40
-echo "=== 4/5 ResNet34 U-Net eğitimi ===";      python train.py --model resnet34_unet --epochs 40
-echo "=== 5/5 Değerlendirme ===";               python evaluate.py
+echo "=== 1/3 Veri keşfi ===";                         python explore_data.py
+echo "=== 2/3 Random Forest eğitimi ===";               python rf_egit.py
+echo "=== 3/3 Tüm yöntemlerin değerlendirilmesi ===";   python evaluate.py
 echo "Bitti! Sonuçlar: results/   Demo için: python demo_app.py"
+echo "İsteğe bağlı derin öğrenme: pip install -r requirements-dl.txt && python train.py --model unet ..."

@@ -1,18 +1,19 @@
 """Kurulum ve kod hattının otomatik kontrolü. VERİ SETİ GEREKMEZ.
 
-Yapay (sentetik) bir MR veri seti üretir ve projenin tüm adımlarını onun
-üzerinde uçtan uca çalıştırır:
-    1. Paket ve GPU kontrolü
-    2. Birim testleri (metrikler, veri bölme, veri artırma, Otsu, modeller)
-    3. Uçtan uca hat: veri keşfi -> eğitim (kısa) -> değerlendirme
+Gerçek FLAIR kesitlerine benzeyen yapay bir MR veri seti üretir ve projenin
+tüm adımlarını onun üzerinde uçtan uca çalıştırır:
+    1. Paket kontrolü (PyTorch isteğe bağlıdır; yoksa derin öğrenme atlanır)
+    2. Birim testleri (metrikler, veri bölme, klasik yöntemler, Random Forest, modeller)
+    3. Uçtan uca hat: veri keşfi -> Random Forest eğitimi -> değerlendirme
+       (PyTorch kuruluysa kısa U-Net eğitimi de)
     4. Demo arayüzünün kontrolü (tarayıcı açılmadan)
 
 Asıl modellerin ve sonuçların üzerine YAZMAZ; her şey geçici bir klasörde
 yapılır ve sonunda silinir.
 
 Kullanım:
-    python kontrol_et.py            # tam kontrol (3 model), CPU'da birkaç dakika
-    python kontrol_et.py --hizli    # yalnızca U-Net ile kısa kontrol
+    python kontrol_et.py            # tam kontrol, CPU'da birkaç dakika
+    python kontrol_et.py --hizli    # daha kısa kontrol (derin öğrenmede yalnızca U-Net)
     python kontrol_et.py --sakla    # geçici klasörü silme (çıktıları incelemek için)
 """
 import argparse
@@ -65,16 +66,22 @@ def check_packages():
     if sys.version_info < (3, 9):
         report("Python sürümü", "fail", "Python 3.9 veya üstü gerekli (3.10+ önerilir)")
     required = [("numpy", "numpy"), ("pandas", "pandas"), ("cv2", "opencv-python"), ("scipy", "scipy"),
-                ("skimage", "scikit-image"), ("matplotlib", "matplotlib"), ("tqdm", "tqdm"),
-                ("torch", "torch"), ("gradio", "gradio"), ("segmentation_models_pytorch", "segmentation-models-pytorch")]
+                ("skimage", "scikit-image"), ("sklearn", "scikit-learn"), ("matplotlib", "matplotlib"),
+                ("gradio", "gradio")]
+    optional = [("tqdm", "tqdm"), ("torch", "torch"), ("segmentation_models_pytorch", "segmentation-models-pytorch")]
     missing = []
-    for mod, pip_name in required:
+    for mod, pip_name in required + optional:
         try:
             m = importlib.import_module(mod)
             report(f"{pip_name} {getattr(m, '__version__', '')}", "ok")
         except Exception as e:
             missing.append(pip_name)
-            report(pip_name, "fail", f"yüklenemedi: {e}  ->  pip install {pip_name}")
+            if mod == "tqdm":
+                report(pip_name, "skip", "isteğe bağlı (yalnızca ilerleme çubuğu): pip install tqdm")
+            elif (mod, pip_name) in optional:
+                report(pip_name, "skip", "isteğe bağlı (yalnızca derin öğrenme için): kurulum.bat dl")
+            else:
+                report(pip_name, "fail", f"yüklenemedi: {e}  ->  pip install {pip_name}")
     try:
         import torch
         if torch.cuda.is_available():
@@ -89,7 +96,7 @@ def check_packages():
 # ------------------------------------------------------------------ 2. birim testleri
 def run_unit_tests():
     print("\n=== 2. Birim testleri ===")
-    for modname in ["tests.test_metrikler", "tests.test_veri", "tests.test_modeller"]:
+    for modname in ["tests.test_metrikler", "tests.test_veri", "tests.test_klasik", "tests.test_modeller"]:
         try:
             mod = importlib.import_module(modname)
         except Exception as e:
@@ -111,18 +118,26 @@ def run_cmd(args, env):
 
 
 def pipeline(tmp, models, have_gradio):
+    """models: eğitilecek derin öğrenme modelleri (PyTorch yoksa boş liste)."""
     print("\n=== 3. Uçtan uca hat (yapay veri) ===")
     from src.sentetik import make_synthetic_dataset
     data = tmp / "veri"
     work = tmp / "calisma"
     env = dict(os.environ, BTB_CALISMA_DIZINI=str(work), PYTHONIOENCODING="utf-8", MPLBACKEND="Agg")
 
-    ok = run_step("Yapay veri seti üretimi (14 hasta × 10 kesit)",
-                  lambda: make_synthetic_dataset(data, n_patients=14, n_slices=10) and None)
+    ok = run_step("Yapay veri seti üretimi (20 hasta × 12 kesit)",
+                  lambda: make_synthetic_dataset(data, n_patients=20, n_slices=12) and None)
     if not ok:
         return
     run_step("explore_data.py", lambda: run_cmd(["explore_data.py", "--data-dir", str(data)], env) and
              f"çıktı: {len(list((work / 'results' / 'figures').glob('*.png')))} şekil")
+    def rf():
+        out = run_cmd(["rf_egit.py", "--data-dir", str(data), "--agac", "30"], env)
+        assert (work / "checkpoints" / "rf_model.joblib").exists(), "RF modeli kaydedilmedi"
+        line = [l for l in out.splitlines() if l.startswith("Seçilen eşik")][-1]
+        return line
+    run_step("rf_egit.py (Random Forest, el yapımı öznitelikler)", rf)
+
     for m in models:
         def train(m=m):
             out = run_cmd(["train.py", "--model", m, "--data-dir", str(data), "--epochs", "2", "--img-size", "128",
@@ -136,13 +151,17 @@ def pipeline(tmp, models, have_gradio):
         out = run_cmd(["evaluate.py", "--data-dir", str(data), "--batch-size", "8"], env)
         import pandas as pd
         s = pd.read_csv(work / "results" / "metrikler_ozet.csv")
-        assert set(s.method) >= {"otsu", *models}, f"eksik yöntem: {set(s.method)}"
-        figs = ["ornek_tahminler.png", "dice_dagilimi.png", "metrik_karsilastirma.png", "hata_ornekleri.png"]
+        beklenen = {"otsu", "kmeans", "asimetri", "watershed", "chan_vese", "rf", *models}
+        assert set(s.method) >= beklenen, f"eksik yöntem: {beklenen - set(s.method)}"
+        figs = ["ornek_tahminler.png", "dice_dagilimi.png", "metrik_karsilastirma.png", "hata_ornekleri.png",
+                "klasik_ara_adimlar.png", "oznitelik_onemi.png"]
         miss = [f for f in figs if not (work / "results" / "figures" / f).exists()]
         assert not miss, f"eksik şekil: {miss}"
         n_demo = len(list((work / "demo_ornekler").glob("*_goruntu.png")))
         assert n_demo > 0, "demo örnekleri oluşmadı"
-        return f"{len(s)} yöntem değerlendirildi, {len(figs)} şekil, {n_demo} demo örneği"
+        best = s.sort_values("dice_tumorlu_kesit").iloc[-1]
+        return (f"{len(s)} yöntem, {len(figs)} şekil, {n_demo} demo örneği; en iyi: {best.yontem} "
+                f"(yapay veride Dice {best.dice_tumorlu_kesit:.2f})")
     run_step("evaluate.py", evaluate)
 
     if have_gradio:
@@ -163,12 +182,17 @@ def main():
     missing = check_packages()
     run_unit_tests()
 
-    if "torch" in missing:
-        report("Uçtan uca hat", "skip", "PyTorch olmadan eğitim/değerlendirme sınanamaz")
+    hard = [m for m in missing if m not in ("torch", "segmentation-models-pytorch", "gradio", "tqdm")]
+    if hard:
+        report("Uçtan uca hat", "skip", f"önce eksik paketleri kurun: {', '.join(hard)}")
     else:
-        models = ["unet"] if args.hizli else ["unet", "attention_unet", "resnet34_unet"]
-        if "segmentation-models-pytorch" in missing and "resnet34_unet" in models:
-            models.remove("resnet34_unet")
+        if "torch" in missing:
+            models = []
+            print("\n(PyTorch kurulu değil: uçtan uca hatta derin öğrenme adımları atlanacak.)")
+        else:
+            models = ["unet"] if args.hizli else ["unet", "attention_unet", "resnet34_unet"]
+            if "segmentation-models-pytorch" in missing and "resnet34_unet" in models:
+                models.remove("resnet34_unet")
         tmp = Path(tempfile.mkdtemp(prefix="btb_kontrol_"))
         try:
             pipeline(tmp, models, "gradio" not in missing)

@@ -7,8 +7,6 @@ import numpy as np
 
 from src.data_utils import (augment, find_pairs, imread_any, imwrite_any, load_or_create_split,
                             normalize, patient_split, read_image, read_mask)
-from src.otsu_baseline import otsu_segment
-from src.metrics import dice
 from src.sentetik import make_synthetic_dataset
 
 
@@ -91,13 +89,3 @@ def test_veri_artirma_maskeyi_bozmaz():
 def test_normalizasyon_bicimi():
     x = normalize(np.full((8, 8, 3), 128, np.uint8), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
     assert x.shape == (3, 8, 8) and x.dtype == np.float32
-
-
-def test_otsu_sentetik_tumoru_bulur():
-    with _TmpDir() as d:
-        make_synthetic_dataset(d, n_patients=1, n_slices=10)
-        df = find_pairs(d)
-        row = df[df.has_tumor].iloc[0]
-        pred = otsu_segment(read_image(row.image_path))
-        assert pred.shape == (256, 256)
-        assert dice(pred, read_mask(row.mask_path)) > 0.5

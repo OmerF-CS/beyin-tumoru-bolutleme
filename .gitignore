@@ -12,3 +12,4 @@ teslim/
 __pycache__/
 .pytest_cache/
 *.pyc
+checkpoints/*.joblib

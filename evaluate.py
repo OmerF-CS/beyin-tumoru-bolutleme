@@ -1,11 +1,13 @@
 """Test kümesinde tüm yöntemlerin değerlendirilmesi ve karşılaştırılması.
 
-Eğitilmiş modelleri (checkpoints/*_best.pt) ve Otsu yöntemini aynı test
-hastaları üzerinde değerlendirir. Çıktılar:
+Klasik bilgisayarlı görü yöntemlerini (Otsu, K-ortalamalar, asimetri,
+watershed, Chan–Vese), eğitildiyse Random Forest'ı ve -- PyTorch kurulu ve
+eğitilmiş model varsa -- derin öğrenme modellerini aynı test hastaları
+üzerinde değerlendirir. Çıktılar:
     results/metrikler_ozet.csv      -> yöntem başına özet metrikler
     results/metrikler_kesit.csv     -> her kesit için metrikler
     results/sonuclar.md             -> rapora kopyalanabilir tablo
-    results/figures/*.png           -> karşılaştırma şekilleri
+    results/figures/*.png           -> karşılaştırma ve ara adım şekilleri
     demo_ornekler/*.png             -> canlı demo için örnek görüntüler
 
 Kullanım:
@@ -25,10 +27,12 @@ import numpy as np
 import pandas as pd
 
 import config
+from src import klasik as K
 from src.data_utils import imwrite_any, load_or_create_split, read_image, read_mask
 from src.metrics import slice_metrics
-from src.otsu_baseline import otsu_segment
+from src.utils import tqdm
 from src.visualize import overlay
+from src.yontemler import klasik_ve_rf
 
 
 # --------------------------------------------------------------------------
@@ -76,11 +80,12 @@ def predict_model(ckpt_path, df, device, batch_size, threshold, workers):
     return preds, info
 
 
-def predict_otsu(df):
+def predict_fn(fn, df, label):
+    """Görüntü başına çalışan (klasik / RF) bir yöntemi tüm kesitlere uygular."""
     preds = []
     t0 = time.perf_counter()
-    for _, row in df.iterrows():
-        preds.append(postprocess(otsu_segment(read_image(row.image_path))))
+    for _, row in tqdm(df.iterrows(), total=len(df), desc=label, leave=False):
+        preds.append(postprocess(fn(read_image(row.image_path))))
     ms = 1000 * (time.perf_counter() - t0) / len(df)
     return preds, {"ms_per_slice": ms, "n_params": 0, "epoch": None}
 
@@ -102,6 +107,7 @@ def summarize(per_slice: pd.DataFrame, info: dict) -> pd.DataFrame:
         rows.append({
             "method": method,
             "yontem": config.MODEL_LABELS.get(method, method),
+            "tur": config.YONTEM_TURU.get(method, ""),
             "dice_tumorlu_kesit": tum.dice.mean(),
             "dice_tumorlu_kesit_std": tum.dice.std(),
             "iou_tumorlu_kesit": tum.iou.mean(),
@@ -122,13 +128,13 @@ def summarize(per_slice: pd.DataFrame, info: dict) -> pd.DataFrame:
 
 def write_markdown(summary: pd.DataFrame, path):
     lines = [
-        "| Yöntem | Dice (tümörlü kesit) | IoU (tümörlü kesit) | Dice (hasta bazlı) | HD95 medyan (px) "
+        "| Yöntem | Tür | Dice (tümörlü kesit) | IoU (tümörlü kesit) | Dice (hasta bazlı) | HD95 medyan (px) "
         "| Tespit duyarlılık | Tespit özgüllük | Süre (ms/kesit) | Parametre (M) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for _, r in summary.iterrows():
         lines.append(
-            f"| {r.yontem} | {r.dice_tumorlu_kesit:.3f} ± {r.dice_tumorlu_kesit_std:.3f} "
+            f"| {r.yontem} | {r.tur} | {r.dice_tumorlu_kesit:.3f} ± {r.dice_tumorlu_kesit_std:.3f} "
             f"| {r.iou_tumorlu_kesit:.3f} | {r.dice_hasta_bazli:.3f} ± {r.dice_hasta_bazli_std:.3f} "
             f"| {r.hd95_medyan_piksel:.1f} | {r.tespit_duyarlilik:.3f} | {r.tespit_ozgulluk:.3f} "
             f"| {r.ms_kesit:.1f} | {r.parametre_milyon:.2f} |"
@@ -177,7 +183,7 @@ def fig_examples(test_df, preds, methods, per_slice, out):
             axes[r, 2 + c].imshow(overlay(img, pred=p, gt=gt))
             axes[r, 2 + c].set_xlabel(f"Dice = {dsc:.2f}", fontsize=9)
             if r == 0:
-                axes[r, 2 + c].set_title(config.MODEL_LABELS[m], fontsize=10)
+                axes[r, 2 + c].set_title(config.MODEL_LABELS[m].replace(" + ", "\n+ "), fontsize=9)
         for a in axes[r]:
             a.set_xticks([])
             a.set_yticks([])
@@ -189,8 +195,8 @@ def fig_examples(test_df, preds, methods, per_slice, out):
 
 
 def fig_distribution(per_slice, methods, out):
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
-    labels = [config.MODEL_LABELS[m].replace(" (", "\n(") for m in methods]
+    fig, axes = plt.subplots(1, 2, figsize=(max(13, 2.2 * len(methods) * 2), 4.8))
+    labels = [config.MODEL_LABELS[m].replace(" (", "\n(").replace(" + ", "\n+ ") for m in methods]
     data = [per_slice[(per_slice.method == m) & (per_slice.gt_area > 0)].dice for m in methods]
     axes[0].boxplot(data, showmeans=True)
     axes[0].set_xticks(range(1, len(methods) + 1), labels, fontsize=9)
@@ -216,18 +222,18 @@ def fig_bars(summary, out):
                ("dice_hasta_bazli", "Dice\n(hasta bazlı)"), ("tespit_ozgulluk", "Tespit\nözgüllüğü")]
     x = np.arange(len(metrics))
     w = 0.8 / len(summary)
-    colors = ["#95a5a6", "#2980b9", "#8e44ad", "#c0392b"]
-    fig, ax = plt.subplots(figsize=(11, 4.5))
+    colors = ["#B0B8C4", "#8D99AE", "#F4A261", "#2A9D8F", "#457B9D", "#E63946", "#1D3557", "#6D597A", "#14213D"]
+    fig, ax = plt.subplots(figsize=(13, 5))
     for i, (_, r) in enumerate(summary.iterrows()):
         vals = [r[k] for k, _ in metrics]
         b = ax.bar(x + (i - (len(summary) - 1) / 2) * w, vals, w, label=r.yontem,
                    color=colors[i % len(colors)])
-        ax.bar_label(b, fmt="%.2f", fontsize=8)
+        ax.bar_label(b, fmt="%.2f", fontsize=7, rotation=90, padding=2)
     ax.set_xticks(x, [l for _, l in metrics])
-    ax.set_ylim(0, 1.08)
+    ax.set_ylim(0, 1.15)
     ax.set_ylabel("Skor")
     ax.set_title("Yöntemlerin test kümesinde karşılaştırılması")
-    ax.legend(fontsize=9, loc="lower right")
+    ax.legend(fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=min(5, len(summary)))
     plt.tight_layout()
     plt.savefig(out, dpi=150)
     plt.close()
@@ -245,6 +251,26 @@ def fig_failures(test_df, preds, method, per_slice, out, n=4):
         a.set_title(f"Dice = {d.loc[i, 'dice']:.2f}\nalan: {int(d.loc[i, 'gt_area'])} px", fontsize=9)
         a.axis("off")
     fig.suptitle(f"En zor örnekler: {config.MODEL_LABELS[method]}", fontsize=11)
+    plt.tight_layout()
+    plt.savefig(out, dpi=150)
+    plt.close()
+
+
+def fig_steps(test_df, out):
+    """Klasik hattın ara adımlarını, orta büyüklükte tümörlü bir test kesitinde gösterir."""
+    k = pick_examples(test_df, 5)[2]
+    row = test_df.loc[k]
+    img, gt = read_image(row.image_path), read_mask(row.mask_path)
+    steps = K.ara_adimlar(img) + [(overlay(img, gt=gt), "Uzman maskesi (karşılaştırma)")]
+    cols = 4
+    rows = int(np.ceil(len(steps) / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(3.3 * cols, 3.4 * rows))
+    for a in axes.ravel():
+        a.axis("off")
+    for a, (im, title) in zip(axes.ravel(), steps):
+        a.imshow(im, cmap="gray" if im.ndim == 2 else None, vmin=0, vmax=1 if im.dtype != np.uint8 else 255)
+        a.set_title(title, fontsize=10)
+    fig.suptitle("Klasik bilgisayarlı görü hattının ara adımları", fontsize=13)
     plt.tight_layout()
     plt.savefig(out, dpi=150)
     plt.close()
@@ -285,8 +311,12 @@ def main():
           f"{int(test_df.has_tumor.sum())} tümörlü kesit")
 
     preds, info = {}, {}
-    print("Otsu eşikleme çalışıyor...")
-    preds["otsu"], info["otsu"] = predict_otsu(test_df)
+    yontemler = klasik_ve_rf()
+    if "rf" not in yontemler:
+        print("Not: Random Forest modeli yok (önce: python rf_egit.py); RF atlanıyor.")
+    for m, fn in yontemler.items():
+        print(f"{config.MODEL_LABELS[m]} çalışıyor...")
+        preds[m], info[m] = predict_fn(fn, test_df, config.MODEL_LABELS[m])
 
     try:
         import torch
@@ -303,7 +333,7 @@ def main():
             except Exception as e:  # bir modelin hatası diğerlerini durdurmasın
                 print(f"  HATA ({m}): {e}  -> bu model atlandı")
     except ImportError:
-        print("PyTorch bulunamadı; yalnızca Otsu değerlendirildi.")
+        print("PyTorch kurulu değil; derin öğrenme modelleri atlandı (isteğe bağlıdır).")
 
     methods = list(preds.keys())
     rows = []
@@ -318,12 +348,17 @@ def main():
     summary.to_csv(config.RESULTS_DIR / "metrikler_ozet.csv", index=False)
     write_markdown(summary, config.RESULTS_DIR / "sonuclar.md")
 
-    fig_examples(test_df, preds, methods, per_slice, config.FIG_DIR / "ornek_tahminler.png")
+    best = summary.sort_values("dice_tumorlu_kesit").method.iloc[-1]
+    # Görsel karşılaştırmada okunabilirlik için seçili yöntemler gösterilir.
+    goster = [m for m in ["otsu", "kmeans", "chan_vese", "rf"] if m in methods]
+    dl_var = [m for m in config.MODEL_NAMES if m in methods]
+    if dl_var:
+        goster.append(summary[summary.method.isin(dl_var)].sort_values("dice_tumorlu_kesit").method.iloc[-1])
+    fig_examples(test_df, preds, goster, per_slice, config.FIG_DIR / "ornek_tahminler.png")
     fig_distribution(per_slice, methods, config.FIG_DIR / "dice_dagilimi.png")
     fig_bars(summary, config.FIG_DIR / "metrik_karsilastirma.png")
-    dl = [m for m in methods if m != "otsu"]
-    best = summary[summary.method.isin(dl)].sort_values("dice_tumorlu_kesit").method.iloc[-1] if dl else "otsu"
     fig_failures(test_df, preds, best, per_slice, config.FIG_DIR / "hata_ornekleri.png")
+    fig_steps(test_df, config.FIG_DIR / "klasik_ara_adimlar.png")
     export_demo_examples(test_df)
     print(f"\nEn iyi yöntem: {config.MODEL_LABELS[best]}")
     print(f"Sonuçlar: {config.RESULTS_DIR}")

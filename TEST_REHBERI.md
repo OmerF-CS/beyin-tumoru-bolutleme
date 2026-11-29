@@ -1,56 +1,51 @@
 # Test Rehberi (Değerlendirici için)
 
-Bu rehber, projeyi kendi bilgisayarınızda farklı derinliklerde sınamanız için hazırlanmıştır. Her seviye bir öncekinden bağımsızdır; ihtiyacınız olan seviyeyi seçebilirsiniz.
+Bu rehber projeyi kendi bilgisayarınızda farklı derinliklerde sınamanız için hazırlanmıştır. Projenin ana yöntemleri **klasik bilgisayarlı görü** yöntemleridir. GPU ve PyTorch gerekmez; her şey sıradan bir bilgisayarın CPU'sunda çalışır.
 
 | Seviye | Ne gösterir? | Veri seti | Süre |
 |---|---|---|---|
-| **0. Canlı demo** | Eğitilmiş modellerin test hastalarındaki çıktısı | Gerekmez | ~1 dk |
-| **1. Otomatik kontrol** | Kurulum ve tüm kod hattının çalıştığı | Gerekmez | 2–5 dk |
-| **2. Sonuçları yeniden üretme** | Rapordaki sayıların bu modellerden çıktığı | Gerekir | ~2 dk |
-| **3. Hızlı eğitim testi** | Eğitim hattının gerçek veride çalıştığı | Gerekir | GPU'da ~5–10 dk |
-| **4. Tam yeniden eğitim** | Tüm deneyin baştan tekrarı | Gerekir | GPU'da birkaç saate kadar |
+| **0. Canlı demo** | Yöntemlerin herhangi bir MR kesitindeki çıktısı, ara adımlar, tıklama ile bölütleme | Gerekmez | ~1 dk |
+| **1. Otomatik kontrol** | Kurulum, 31 birim testi ve tüm kod hattının uçtan uca çalıştığı | Gerekmez | ~1 dk |
+| **2. Sonuçları yeniden üretme** | Rapordaki sonuç tablosunun bu koddan çıktığı | Gerekir | ~3–5 dk |
+| **3. Tam deney** | Random Forest'ın yeniden eğitimi dahil tüm deneyin baştan tekrarı | Gerekir | ~5–15 dk |
+| **4. İsteğe bağlı** | Derin öğrenme (U-Net) karşılaştırması | Gerekir | GPU'da saatler |
 
-**Gereksinimler:** Windows 10/11 (Linux/macOS için `.sh` betikleri ve README'deki komutlar), Python 3.11 veya 3.12, internet bağlantısı (yalnızca kurulum için). NVIDIA GPU, demo ve kontrol için gerekli değildir. GPU yoksa her şey CPU'da çalışır, yalnızca eğitim yavaşlar.
+**Gereksinimler:** Windows 10/11 (Linux/macOS için `.sh` betikleri ve README'deki komutlar), Python 3.11 veya 3.12, kurulum için internet bağlantısı.
 
 ---
 
 ## İlk adım: Kurulum (bir kez)
 
-Klasördeki **`kurulum.bat`** dosyasına çift tıklayın. Betik şunları yapar:
+**`kurulum.bat`** dosyasına çift tıklayın. Proje klasöründe ayrı bir sanal ortam (`venv`) oluşturur ve klasik hat paketlerini kurar: OpenCV, scikit-image, scikit-learn, SciPy, Gradio vb. Sistemdeki diğer Python kurulumlarına dokunmaz. Sonunda kısa otomatik kontrol çalışır. Projeyi kaldırmak için klasörü silmeniz yeterlidir.
 
-1. Proje klasöründe ayrı bir sanal ortam (`venv`) oluşturur. Sistemdeki Python paketlerine dokunmaz.
-2. NVIDIA GPU varsa CUDA destekli PyTorch'u, yoksa CPU sürümünü kurar.
-3. Diğer paketleri kurar ve sonunda otomatik kontrolü (Seviye 1, kısa sürüm) çalıştırır.
-
-Kurulum internet hızına göre 5–15 dakika sürebilir. Projeyi kaldırmak için klasörü silmeniz yeterlidir.
+> Windows "Akıllı Uygulama Denetimi" `.bat` dosyasını engellerse: zip'i açmadan önce zip'e sağ tıklayın, **Özellikler → "Engellemeyi kaldır"** deyin, sonra açın. Alternatif: `git clone https://github.com/OmerF-CS/beyin-tumoru-bolutleme`.
 
 ## Seviye 0 – Canlı demo
 
 **`demo_baslat.bat`** dosyasına çift tıklayın. Tarayıcıda `http://127.0.0.1:7860` açılır.
 
-- Sayfanın altındaki **örnekler**, modelin eğitimde hiç görmediği test hastalarından alınmıştır. Birine tıklayıp **Bölütle**'ye basın.
-- Kırmızı alan modelin tahminini, yeşil kontur uzman maskesini gösterir. Dice ve IoU değerleri sağda yazar.
-- **Tüm yöntemleri karşılaştır** düğmesi, aynı kesitte dört yöntemi yan yana gösterir.
-- Kendi görüntünüzü de yükleyebilirsiniz (PNG/JPG veya veri setindeki `.tif` dosyaları).
+- Alttaki örneklerden birine tıklayın (bunlar test hastalarındandır) ve **Bölütle**'ye basın. Kırmızı alan tahmini, yeşil kontur uzman maskesini gösterir; Dice ve IoU sağda yazar.
+- **Ara adımları göster:** klasik hattın her adımını ayrı görüntü olarak gösterir (kafa ve beyin maskesi, CLAHE, Otsu, K-ortalamalar, orta hat, asimetri haritası, histerezis, Chan–Vese).
+- **Tüm yöntemleri karşılaştır:** aynı kesitte tüm yöntemler yan yana gösterilir.
+- **Tıklama modu:** giriş görüntüsünde tümörün üzerine tıklayın; tıklanan noktadan bölge büyütme yapılır.
 
-Demo yalnızca yerel bilgisayarda çalışır ve internete veri göndermez.
+Klasik yöntemler eğitim gerektirmediği için demo, kendi yüklediğiniz herhangi bir kesitte de (PNG/JPG veya veri setindeki `.tif`) hemen çalışır. Demo yalnızca yerel bilgisayarda çalışır ve internete veri göndermez.
 
 ## Seviye 1 – Otomatik kontrol (veri seti gerekmez)
 
-**`kontrol_et.bat`** dosyasına çift tıklayın (veya `python kontrol_et.py`). Betik, gerçek veriyle aynı dosya yapısında yapay bir MR veri seti üretir ve şunları sınar:
+**`kontrol_et.bat`** dosyasına çift tıklayın (veya `python kontrol_et.py`). Betik, gerçek FLAIR kesitlerine benzeyen yapay bir MR veri seti üretir (kafa derisi, kafatası, gri/beyaz cevher, ventriküller, ödemli tümör) ve şunları sınar:
 
-- **Paketler ve donanım:** sürümler ve GPU durumu.
-- **Birim testleri (22 test):** Dice, IoU, HD95 ve kesinlik/duyarlılık metriklerinin bilinen değerleri; hasta bazlı bölmede sızıntı olmaması (hiçbir hasta iki kümede birden yer almaz) ve 110 hastanın 78/16/16 bölünmesi; veri artırmanın maskeyi bozmaması; Türkçe karakterli dosya yollarında okuma ve yazma; model çıkış boyutları ve **raporda verilen parametre sayıları** (U-Net 7.763.041, Attention U-Net 7.851.293); kayıp fonksiyonu ve geri yayılım; model kaydetme ve yükleme.
-- **Uçtan uca hat:** veri keşfi, üç modelin kısa eğitimi, değerlendirme ve demo arayüzü (tarayıcı açılmadan).
+- **Birim testleri:** Dice, IoU ve HD95'in bilinen değerleri; hasta bazlı bölmede sızıntı olmaması ve 110 hastanın 78/16/16 bölünmesi; beyin maskesinin kafa maskesi içinde kalması; orta hat aynalamasının simetrik şekli değiştirmemesi; asimetri haritasının tümörde yüksek olması; klasik hattın ve tıklama ile bölge büyütmenin tümörü bulması; boş görüntüde boş maske üretilmesi; Random Forest'ın öğrenmesi; Türkçe karakterli dosya yolları. PyTorch kuruluysa derin öğrenme testleri de çalışır, değilse atlanır.
+- **Uçtan uca hat:** veri keşfi, Random Forest eğitimi, tüm yöntemlerin değerlendirilmesi, şekiller ve demo arayüzü (tarayıcı açılmadan).
 
-Beklenen son satır: **`TÜM KONTROLLER BAŞARILI.`** Kontrol geçici bir klasörde yapılır; projedeki eğitilmiş modellere ve sonuçlara dokunmaz.
+Beklenen son satır: **`TÜM KONTROLLER BAŞARILI.`** PyTorch kurulu değilse ilgili satırlar `[ATLA]` olarak görünür; bu normaldir. Kontrol geçici bir klasörde yapılır ve projedeki sonuçlara dokunmaz.
 
 Birim testleri pytest ile de çalıştırılabilir: `python -m pytest`
 
 ## Seviye 2 – Rapordaki sonuçları yeniden üretme
 
 1. Veri setini indirin: https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation (ücretsiz Kaggle hesabı gerekir).
-2. Zip'i proje içindeki `data/` klasörüne açın (iç içe klasör olması sorun değildir).
+2. Zip'i proje içindeki `data/` klasörüne veya İndirilenler'e açın. Kod veri setini kendisi bulur.
 3. Komut satırında:
    ```
    venv\Scripts\activate
@@ -58,17 +53,15 @@ Birim testleri pytest ile de çalıştırılabilir: `python -m pytest`
    ```
 4. `results/sonuclar.md` dosyasındaki tablo, rapordaki sonuç tablosuyla aynı olmalıdır.
 
-Hangi hastaların test kümesinde olduğu `results/split.csv` dosyasında kayıtlıdır. `evaluate.py` bu dosyayı okuduğu için değerlendirme her bilgisayarda aynı 16 test hastasıyla yapılır.
+Klasik yöntemlerin parametreleri sabittir ve sonuçları deterministiktir. Random Forest için teslim paketindeki `checkpoints/rf_model.joblib` kullanılır. Test hastaları `results/split.csv` dosyasında kayıtlıdır.
 
-## Seviye 3 – Hızlı eğitim testi
+## Seviye 3 – Tam deney
 
-Veri seti `data/` klasöründeyken **`hizli_test.bat`** dosyasını çalıştırın. U-Net, 20 hasta üzerinde 3 epok eğitilir, test kümesinde değerlendirilir ve demo bu modelle açılır. Tüm çıktılar `hizli_test/` klasörüne yazılır; teslim edilen modeller değişmez. Kısa eğitildiği için bu modelin başarımı tam modelden düşüktür. Amaç, eğitim hattının gerçek veride çalıştığını göstermektir.
+**`run_all.bat`**: veri keşfi, Random Forest eğitimi (CPU, birkaç dakika) ve tüm yöntemlerin değerlendirilmesi. Random Forest sabit bir rastgele tohumla eğitildiği için sonuçlar aynı ya da çok yakın çıkar. Sadece hızlı bir deneme isterseniz: `hizli_test.bat` (20 hastayla, çıktılar ayrı klasöre yazılır).
 
-## Seviye 4 – Tam yeniden eğitim
+## Seviye 4 – İsteğe bağlı derin öğrenme
 
-`run_all.bat` üç modeli 40'ar epok eğitir ve değerlendirir. **Uyarı:** `checkpoints/` içindeki teslim edilmiş modellerin üzerine yazar (betik başlamadan önce onay ister). Teslim edilen modelleri korumak için klasörün bir kopyasında çalıştırın.
-
-GPU'larda bazı işlemler deterministik olmadığından yeniden eğitilen modellerin sonuçları birkaç binde birlik farklılık gösterebilir. Rapordaki sayılar teslim edilen modellere aittir ve Seviye 2 ile birebir doğrulanabilir.
+`kurulum.bat dl` PyTorch'u kurar (GPU varsa CUDA destekli), `derin_ogrenme.bat` üç U-Net modelini eğitip tüm yöntemleri yeniden değerlendirir. Bu adım projenin ana iddiası için gerekli değildir. Klasik yöntemlerin derin öğrenmeye göre nerede durduğunu görmek için bir karşılaştırma sağlar.
 
 ---
 
@@ -77,17 +70,16 @@ GPU'larda bazı işlemler deterministik olmadığından yeniden eğitilen modell
 | İddia | Doğrulama |
 |---|---|
 | Veri hasta bazında bölündü, sızıntı yok | `results/split.csv`; test: `test_hasta_bazli_bolmede_sizinti_yok` |
-| Model parametre sayıları | test: `test_unet_cikis_boyutu_ve_parametre_sayisi` |
+| Random Forest eşiği test kümesine bakılmadan seçildi | `rf_egit.py` (doğrulama hastaları), şekil: `rf_esik_secimi.png` |
+| Asimetri haritası tümörü öne çıkarır | test: `test_asimetri_tumorde_yuksek`; demo: "Ara adımları göster" |
 | Metrikler doğru hesaplanıyor | `tests/test_metrikler.py` |
 | Sonuç tablosu | Seviye 2: `python evaluate.py` |
-| Eğitim ayarları (öğrenme oranı, epok, kayıp) | `train.py --help`, `src/losses.py` |
 
 ## Sık karşılaşılan sorunlar
 
 | Sorun | Çözüm |
 |---|---|
-| `kurulum.bat` "Python bulunamadı" diyor | Python 3.11/3.12 kurun, kurulumda "Add python.exe to PATH" seçeneğini işaretleyin |
+| "Python bulunamadı" | Python 3.11/3.12 kurun, kurulumda "Add python.exe to PATH" seçeneğini işaretleyin |
+| `.bat` dosyası engellendi | Zip → Özellikler → "Engellemeyi kaldır" (yukarıya bakın) |
 | Demo sayfası açılmıyor | Tarayıcıda elle `http://127.0.0.1:7860` adresine gidin; port doluysa `demo_baslat.bat --port 7861` |
-| Demoda yalnızca "Otsu" seçeneği var | `checkpoints/` klasöründe `.pt` dosyaları eksik; teslim paketinin tamamını açtığınızdan emin olun |
-| GPU varken "GPU bulunamadı" uyarısı | PyTorch CPU sürümüyle kurulmuş; `venv` klasörünü silip `kurulum.bat`'ı tekrar çalıştırın |
-| `CUDA out of memory` | `python train.py ... --batch-size 8` |
+| Demoda Random Forest seçeneği yok | `checkpoints/rf_model.joblib` eksik; `python rf_egit.py` ile birkaç dakikada eğitilir |

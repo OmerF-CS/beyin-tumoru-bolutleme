@@ -31,7 +31,7 @@ def collect():
             files.append(rel)
         elif top in {"src", "tests"} and p.suffix in CODE_SUFFIXES:
             files.append(rel)
-        elif top == "checkpoints" and p.suffix == ".pt":
+        elif top == "checkpoints" and p.suffix in (".pt", ".joblib"):
             files.append(rel)
         elif top in {"results", "demo_ornekler"}:
             files.append(rel)

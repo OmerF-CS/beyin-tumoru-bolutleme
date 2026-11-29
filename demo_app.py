@@ -4,9 +4,15 @@ Kullanım:
     python demo_app.py            -> tarayıcıda http://127.0.0.1:7860 açılır
     python demo_app.py --share    -> geçici herkese açık bağlantı da üretir
 
-Sunum için: demo_ornekler/ klasöründeki görüntüler (test hastalarından,
-modelin eğitimde hiç görmediği kesitler) arayüzün altında hazır örnek olarak
-listelenir; tıklamanız yeterli.
+Özellikler:
+  * Klasik bilgisayarlı görü yöntemleri (Otsu, K-ortalamalar, asimetri +
+    histerezis / watershed / Chan–Vese) her zaman kullanılabilir; eğitim gerekmez.
+  * rf_egit.py çalıştırıldıysa Random Forest (el yapımı öznitelikler) da listelenir.
+  * PyTorch kurulu ve eğitilmiş model varsa derin öğrenme modelleri de eklenir.
+  * "Ara adımları göster": klasik hattın her adımını (maske, CLAHE, Otsu,
+    asimetri, aktif kontur...) ayrı ayrı gösterir.
+  * Etkileşimli mod: giriş görüntüsünde tümörün üzerine tıklayınca bölge büyütme
+    ile bölütleme yapılır.
 
 NOT: Bu uygulama eğitim amaçlıdır; klinik tanıda kullanılamaz.
 """
@@ -17,35 +23,48 @@ from pathlib import Path
 import cv2
 import gradio as gr
 import numpy as np
-import torch
 
 import config
+from src import klasik as K
 from src.data_utils import normalize, read_image, read_mask, to_rgb
 from src.metrics import dice, iou
-from src.models import load_checkpoint
-from src.otsu_baseline import otsu_segment
 from src.visualize import overlay, prob_heatmap
+from src.yontemler import KLASIK_FONKSIYONLAR, rf_paketi
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-MODELS = {}
+RF = None  # Random Forest paketi (model + eşik)
+DL = {}  # derin öğrenme modelleri: anahtar -> (model, checkpoint)
+DEVICE = None
 
 
 def load_models():
-    print(f"Cihaz: {DEVICE}")
+    global RF, DEVICE
+    RF = rf_paketi()
+    print("Random Forest: " + ("yüklendi" if RF else "yok (python rf_egit.py ile eğitilebilir)"))
+    try:
+        import torch
+        from src.models import load_checkpoint
+    except ImportError:
+        print("PyTorch kurulu değil: derin öğrenme modelleri atlanıyor (isteğe bağlı).")
+        return
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     for m in config.MODEL_NAMES:
         ck = config.CHECKPOINT_DIR / f"{m}_best.pt"
         if ck.exists():
             try:
-                MODELS[m] = load_checkpoint(ck, DEVICE)
-                print(f"Yüklendi: {config.MODEL_LABELS[m]}")
+                DL[m] = load_checkpoint(ck, DEVICE)
+                print(f"Yüklendi: {config.MODEL_LABELS[m]} ({DEVICE})")
             except Exception as e:
                 print(f"UYARI: {ck.name} yüklenemedi ({e}); bu model listede gösterilmeyecek.")
-    if not MODELS:
-        print("UYARI: Eğitilmiş model bulunamadı; yalnızca Otsu kullanılabilir. Önce train.py çalıştırın.")
+
+
+def keys():
+    """Arayüzde gösterilecek yöntemler (en güçlüsü başta)."""
+    k = (["rf"] if RF else []) + ["chan_vese", "watershed", "asimetri", "kmeans", "otsu"]
+    return k + list(DL)
 
 
 def choices():
-    return [config.MODEL_LABELS[m] for m in MODELS] + [config.MODEL_LABELS["otsu"]]
+    return [config.MODEL_LABELS[k] for k in keys()]
 
 
 def label_to_key(label):
@@ -56,8 +75,7 @@ def label_to_key(label):
 def get_input(image, file):
     """Yüklenen dosya varsa (ör. .tif) onu, yoksa görüntü kutusunu kullanır."""
     if file is not None:
-        path = getattr(file, "name", file)
-        return read_image(path)
+        return read_image(getattr(file, "name", file))
     if image is None:
         return None
     return to_rgb(image)
@@ -74,24 +92,54 @@ def get_mask(mask, shape):
 
 
 def run(img, key, threshold):
-    """Seçilen yöntemi çalıştırır; (olasılık haritası, ikili maske, süre ms) döndürür."""
+    """Seçilen yöntemi çalıştırır: (harita, harita adı, maske, süre ms)."""
     t0 = time.perf_counter()
-    if key == "otsu":
-        pred = otsu_segment(img)
-        prob = pred.astype(np.float32)
+    if key == "rf":
+        p = K.on_isle(img)
+        from src.rf import olasilik_haritasi
+        harita = olasilik_haritasi(RF["model"], img, p)
+        pred = K.son_isleme((harita > threshold).astype(np.uint8), p.beyin, RF.get("min_alan", 40))
+        adi = "Random Forest tümör olasılığı"
+    elif key in KLASIK_FONKSIYONLAR:
+        pred = KLASIK_FONKSIYONLAR[key](img)
+        p = K.on_isle(img)
+        a = K.asimetri_haritasi(p)
+        harita = a / max(float(a.max()), 1e-6)
+        adi = "Asimetri haritası (bir taraf karşısından ne kadar parlak)"
     else:
-        model, ck = MODELS[key]
+        import torch
+        model, ck = DL[key]
         size = ck["img_size"]
         x = cv2.resize(img, (size, size)) if img.shape[:2] != (size, size) else img
         x = torch.from_numpy(normalize(x, config.MEAN, config.STD))[None].to(DEVICE)
         with torch.no_grad():
-            prob = torch.sigmoid(model(x))[0, 0].float().cpu().numpy()
-        if prob.shape != img.shape[:2]:
-            prob = cv2.resize(prob, img.shape[1::-1])
-        pred = (prob > threshold).astype(np.uint8)
+            harita = torch.sigmoid(model(x))[0, 0].float().cpu().numpy()
+        if harita.shape != img.shape[:2]:
+            harita = cv2.resize(harita, img.shape[1::-1])
+        pred = (harita > threshold).astype(np.uint8)
+        adi = "Derin öğrenme tümör olasılığı"
     if pred.sum() < config.MIN_TUMOR_PIXELS:
         pred = np.zeros_like(pred)
-    return prob, pred, 1000 * (time.perf_counter() - t0)
+    return harita, adi, pred, 1000 * (time.perf_counter() - t0)
+
+
+def info_text(img, pred, gt, baslik, ms, harita_adi):
+    head = int(K.kafa_maskesi(img).sum())
+    area = int(pred.sum())
+    found = area > 0
+    lines = [
+        f"### {'🔴 Tümör bölgesi bulundu' if found else '🟢 Tümör bölgesi bulunmadı'}",
+        f"- **Yöntem:** {baslik}",
+        f"- **Bölütlenen alan:** {area} piksel" + (f" (kafa bölgesinin %{100 * area / max(head, 1):.1f}'i)" if found else ""),
+        f"- **Süre:** {ms:.0f} ms",
+        f"- **Sağdaki harita:** {harita_adi}",
+    ]
+    if gt is not None:
+        lines += ["", "**Uzman maskesiyle karşılaştırma**",
+                  f"- Dice: **{dice(pred, gt):.3f}**   |   IoU: **{iou(pred, gt):.3f}**",
+                  f"- Uzman maskesindeki alan: {int(gt.sum())} piksel"]
+    lines += ["", "_Kırmızı: tahmin · Yeşil kontur: uzman maskesi · Eğitim amaçlıdır, tanı aracı değildir._"]
+    return "\n".join(lines)
 
 
 def segment(image, file, mask, model_label, threshold):
@@ -100,28 +148,27 @@ def segment(image, file, mask, model_label, threshold):
         return None, None, "Lütfen bir MR görüntüsü yükleyin veya aşağıdaki örneklerden birini seçin."
     gt = get_mask(mask, img.shape[:2])
     key = label_to_key(model_label)
-    prob, pred, ms = run(img, key, threshold)
+    harita, adi, pred, ms = run(img, key, threshold)
+    return (overlay(img, pred=pred, gt=gt), prob_heatmap(img, harita),
+            info_text(img, pred, gt, model_label, ms, adi))
 
-    head = (img[..., 1] > 10).sum()
-    area = int(pred.sum())
-    found = area > 0
-    lines = [
-        f"### {'🔴 Tümör tespit edildi' if found else '🟢 Tümör tespit edilmedi'}",
-        f"- **Yöntem:** {model_label}",
-        f"- **Bölütlenen alan:** {area} piksel"
-        + (f" (kafa bölgesinin %{100 * area / max(head, 1):.1f}'i)" if found else ""),
-        f"- **En yüksek tümör olasılığı:** {float(prob.max()):.2f}",
-        f"- **Çıkarım süresi:** {ms:.1f} ms ({'GPU' if DEVICE.type == 'cuda' and key != 'otsu' else 'CPU'})",
-    ]
-    if gt is not None:
-        lines += [
-            "",
-            "**Uzman maskesiyle karşılaştırma**",
-            f"- Dice: **{dice(pred, gt):.3f}**   |   IoU: **{iou(pred, gt):.3f}**",
-            f"- Uzman maskesindeki alan: {int(gt.sum())} piksel",
-        ]
-    lines += ["", "_Kırmızı: model tahmini · Yeşil kontur: uzman maskesi · Eğitim amaçlıdır, tanı aracı değildir._"]
-    return overlay(img, pred=pred, gt=gt), prob_heatmap(img, prob), "\n".join(lines)
+
+def on_click(image, mask, tolerans, evt: gr.SelectData):
+    """Etkileşimli mod: tıklanan noktadan bölge büyütme."""
+    if image is None:
+        return None, None, "Önce bir görüntü yükleyin, sonra tümörün üzerine tıklayın."
+    img = to_rgb(image)
+    x, y = int(evt.index[0]), int(evt.index[1])
+    t0 = time.perf_counter()
+    pred = K.bolge_buyutme(img, (x, y), tolerans)
+    ms = 1000 * (time.perf_counter() - t0)
+    gt = get_mask(mask, img.shape[:2])
+    ov = overlay(img, pred=pred, gt=gt)
+    cv2.drawMarker(ov, (x, y), (255, 220, 0), cv2.MARKER_CROSS, 14, 2)
+    p = K.on_isle(img)
+    return (ov, prob_heatmap(img, p.flair),
+            info_text(img, pred, gt, f"Bölge büyütme (tohum: x={x}, y={y}, tolerans={tolerans:.2f})", ms,
+                      "Normalize FLAIR (bölge büyütmenin çalıştığı görüntü)"))
 
 
 def compare_all(image, file, mask, threshold):
@@ -129,13 +176,25 @@ def compare_all(image, file, mask, threshold):
     if img is None:
         return []
     gt = get_mask(mask, img.shape[:2])
-    gallery = [(overlay(img, gt=gt) if gt is not None else img,
-                "Uzman maskesi" if gt is not None else "Giriş görüntüsü")]
+    gallery = [(overlay(img, gt=gt) if gt is not None else img, "Uzman maskesi" if gt is not None else "Giriş görüntüsü")]
     for label in choices():
-        _, pred, ms = run(img, label_to_key(label), threshold)
+        _, _, pred, ms = run(img, label_to_key(label), threshold)
         cap = label + (f" | Dice {dice(pred, gt):.2f}" if gt is not None else "") + f" | {ms:.0f} ms"
         gallery.append((overlay(img, pred=pred, gt=gt), cap))
     return gallery
+
+
+def _to_rgb_u8(x):
+    if x.dtype != np.uint8:
+        x = (np.clip(x, 0, 1) * 255).astype(np.uint8)
+    return np.stack([x] * 3, -1) if x.ndim == 2 else x
+
+
+def steps(image, file):
+    img = get_input(image, file)
+    if img is None:
+        return []
+    return [(_to_rgb_u8(im), title) for im, title in K.ara_adimlar(img)]
 
 
 def demo_examples():
@@ -149,38 +208,47 @@ def demo_examples():
 # --------------------------------------------------------------------------
 def build_ui():
     labels = choices()
-    default = labels[0]
+    thr0 = float(RF["esik"]) if RF else 0.5
     with gr.Blocks(title="Beyin Tümörü Bölütleme") as demo:
         gr.Markdown(
             "# 🧠 MR Görüntülerinde Beyin Tümörü Bölütleme\n"
             "Bir FLAIR MR kesiti yükleyin (veya aşağıdan örnek seçin), yöntemi seçip **Bölütle**'ye basın. "
-            "Uzman maskesi de verilirse Dice/IoU hesaplanır."
+            "**Etkileşimli mod:** giriş görüntüsünde tümörün üzerine tıklayın, bölge büyütme ile bölütlensin."
         )
         with gr.Row():
             with gr.Column(scale=1):
-                inp_img = gr.Image(type="numpy", label="MR görüntüsü (PNG/JPG)", height=300)
+                inp_img = gr.Image(type="numpy", label="MR görüntüsü — tümöre tıklayabilirsiniz", height=320)
                 inp_file = gr.File(label="veya veri setinden .tif dosyası", file_types=[".tif", ".tiff", ".png", ".jpg"])
-                inp_mask = gr.Image(type="numpy", image_mode="L", label="Uzman maskesi (isteğe bağlı)", height=200)
-                model_dd = gr.Dropdown(labels, value=default, label="Yöntem")
-                thr = gr.Slider(0.05, 0.95, value=0.5, step=0.05, label="Karar eşiği")
+                inp_mask = gr.Image(type="numpy", image_mode="L", label="Uzman maskesi (isteğe bağlı)", height=180)
+                model_dd = gr.Dropdown(labels, value=labels[0], label="Yöntem")
+                thr = gr.Slider(0.05, 0.95, value=thr0, step=0.05, label="Karar eşiği (Random Forest / derin öğrenme)")
+                tol = gr.Slider(0.03, 0.40, value=0.15, step=0.01, label="Bölge büyütme toleransı (tıklama modu)")
                 with gr.Row():
                     btn = gr.Button("Bölütle", variant="primary")
                     btn_all = gr.Button("Tüm yöntemleri karşılaştır")
+                btn_steps = gr.Button("Ara adımları göster (klasik hat)")
             with gr.Column(scale=2):
                 with gr.Row():
                     out_ov = gr.Image(label="Bölütleme sonucu", height=360)
-                    out_heat = gr.Image(label="Tümör olasılık haritası", height=360)
+                    out_heat = gr.Image(label="Harita", height=360)
                 out_info = gr.Markdown()
-                gallery = gr.Gallery(label="Yöntem karşılaştırması", columns=5, height=300)
+                gallery = gr.Gallery(label="Karşılaştırma / ara adımlar", columns=5, height=340)
 
         btn.click(segment, [inp_img, inp_file, inp_mask, model_dd, thr], [out_ov, out_heat, out_info])
         btn_all.click(compare_all, [inp_img, inp_file, inp_mask, thr], gallery)
+        btn_steps.click(steps, [inp_img, inp_file], gallery)
+        inp_img.select(on_click, [inp_img, inp_mask, tol], [out_ov, out_heat, out_info])
 
         ex = demo_examples()
         if ex:
             gr.Examples(ex, inputs=[inp_img, inp_mask],
-                        label="Test hastalarından örnekler (model bu hastaları eğitimde görmedi)")
+                        label="Test hastalarından örnekler (yöntemler bu hastaları eğitimde görmedi)")
     return demo
+
+
+class _Evt:  # self_check için sahte tıklama olayı
+    def __init__(self, x, y):
+        self.index = (x, y)
 
 
 def self_check():
@@ -190,10 +258,10 @@ def self_check():
     if ex:
         img = read_image(ex[0][0])
         mask = read_mask(ex[0][1]) * 255 if ex[0][1] else None
-    else:  # örnek yoksa yapay bir görüntü
+    else:
         img = np.zeros((256, 256, 3), np.uint8)
-        cv2.circle(img, (128, 128), 90, (90, 90, 90), -1)
-        cv2.circle(img, (110, 120), 20, (120, 200, 140), -1)
+        cv2.circle(img, (128, 128), 100, (90, 90, 90), -1)
+        cv2.circle(img, (160, 120), 18, (120, 200, 140), -1)
         mask = None
     for label in choices():
         ov, heat, info = segment(img, None, mask, label, 0.5)
@@ -201,7 +269,17 @@ def self_check():
         print(f"  {label}: OK ({info.splitlines()[0].replace('#', '').strip()})")
     gallery = compare_all(img, None, mask, 0.5)
     assert len(gallery) == len(choices()) + 1
-    print(f"DEMO KONTROLÜ BAŞARILI ({len(choices())} yöntem, {len(ex)} örnek)")
+    st = steps(img, None)
+    assert len(st) >= 8 and all(s[0].ndim == 3 for s in st)
+    if mask is not None and mask.any():
+        ys, xs = np.nonzero(mask)
+        cx, cy = int(np.median(xs)), int(np.median(ys))
+    else:
+        cx, cy = img.shape[1] // 2, img.shape[0] // 2
+    ov, _, info = on_click(img, mask, 0.15, _Evt(cx, cy))
+    assert ov.shape == img.shape
+    print(f"  Tıklama modu: OK ({info.splitlines()[0].replace('#', '').strip()})")
+    print(f"DEMO KONTROLÜ BAŞARILI ({len(choices())} yöntem, {len(st)} ara adım, {len(ex)} örnek)")
     return ui
 
 

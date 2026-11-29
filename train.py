@@ -21,13 +21,13 @@ import numpy as np
 import pandas as pd
 import torch
 from torch.utils.data import DataLoader
-from tqdm import tqdm
 
 import config
 from src.data_utils import load_or_create_split
 from src.dataset import BrainMRIDataset, worker_init_fn
 from src.losses import DiceBCELoss
 from src.models import build_model, count_parameters
+from src.utils import tqdm
 
 
 def set_seed(seed):
