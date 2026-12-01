@@ -78,8 +78,8 @@ beyin-tumoru-bolutleme/
 ├── requirements.txt     # klasik hat (hafif)
 ├── requirements-dl.txt  # isteğe bağlı derin öğrenme
 ├── src/
-│   ├── klasik.py        # ★ klasik bilgisayarlı görü yöntemleri
-│   ├── rf.py            # ★ öznitelik + Random Forest
+│   ├── klasik.py        # klasik bilgisayarlı görü yöntemleri
+│   ├── rf.py            # öznitelik + Random Forest
 │   ├── yontemler.py     # tüm yöntemlerin kaydı
 │   ├── data_utils.py    # veri okuma, hasta bazlı bölme
 │   ├── metrics.py       # Dice, IoU, HD95
@@ -129,11 +129,11 @@ python demo_app.py         # canlı demo
 |---|---|
 | `results/metrikler_ozet.csv` / `sonuclar.md` | **ana sonuç tablosu** (tüm yöntemler) |
 | `results/metrikler_kesit.csv` | her test kesiti için metrikler |
-| `results/figures/klasik_ara_adimlar.png` | ★ klasik hattın 10 ara adımı |
+| `results/figures/klasik_ara_adimlar.png` | klasik hattın 10 ara adımı |
 | `results/figures/ornek_tahminler.png` | aynı kesitlerde yöntemlerin görsel karşılaştırması |
 | `results/figures/metrik_karsilastirma.png` | metriklerin çubuk grafiği |
 | `results/figures/dice_dagilimi.png` | kesit ve hasta bazlı Dice kutu grafikleri |
-| `results/figures/oznitelik_onemi.png` | ★ Random Forest öznitelik önemleri |
+| `results/figures/oznitelik_onemi.png` | Random Forest öznitelik önemleri |
 | `results/figures/rf_esik_secimi.png` | RF karar eşiğinin doğrulama kümesinde seçimi |
 | `results/figures/hata_ornekleri.png` | en iyi yöntemin zorlandığı kesitler |
 | `results/figures/veri_ornekleri.png`, `veri_dagilimi.png` | veri keşfi |

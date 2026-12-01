@@ -128,7 +128,7 @@ def info_text(img, pred, gt, baslik, ms, harita_adi):
     area = int(pred.sum())
     found = area > 0
     lines = [
-        f"### {'🔴 Tümör bölgesi bulundu' if found else '🟢 Tümör bölgesi bulunmadı'}",
+        f"### {'SONUÇ: Tümör bölgesi bulundu' if found else 'SONUÇ: Tümör bölgesi bulunmadı'}",
         f"- **Yöntem:** {baslik}",
         f"- **Bölütlenen alan:** {area} piksel" + (f" (kafa bölgesinin %{100 * area / max(head, 1):.1f}'i)" if found else ""),
         f"- **Süre:** {ms:.0f} ms",
@@ -211,7 +211,7 @@ def build_ui():
     thr0 = float(RF["esik"]) if RF else 0.5
     with gr.Blocks(title="Beyin Tümörü Bölütleme") as demo:
         gr.Markdown(
-            "# 🧠 MR Görüntülerinde Beyin Tümörü Bölütleme\n"
+            "# MR Görüntülerinde Beyin Tümörü Bölütleme\n"
             "Bir FLAIR MR kesiti yükleyin (veya aşağıdan örnek seçin), yöntemi seçip **Bölütle**'ye basın. "
             "**Etkileşimli mod:** giriş görüntüsünde tümörün üzerine tıklayın, bölge büyütme ile bölütlensin."
         )
