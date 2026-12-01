@@ -90,6 +90,8 @@ MODEL_LABELS = {
     "watershed": "Asimetri + watershed",
     "chan_vese": "Asimetri + Chan–Vese",
     "rf": "Öznitelik + Random Forest",
+    "chan_vese_3b": "Asimetri + Chan–Vese + komşu kesit",
+    "rf_3b": "Random Forest + komşu kesit",
     "unet": "U-Net (sıfırdan)",
     "attention_unet": "Attention U-Net",
     "resnet34_unet": "U-Net + ResNet34 (ImageNet)",
@@ -98,6 +100,8 @@ MODEL_LABELS = {
 YONTEM_TURU = {
     **{k: "Klasik (öğrenmesiz)" for k in KLASIK_YONTEMLER},
     "rf": "Klasik makine öğrenmesi",
+    "chan_vese_3b": "Klasik + hacim son işlemesi",
+    "rf_3b": "Klasik ML + hacim son işlemesi",
     **{k: "Derin öğrenme (isteğe bağlı)" for k in MODEL_NAMES},
 }
 

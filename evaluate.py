@@ -15,6 +15,7 @@ Kullanım:
     python evaluate.py --threshold 0.5
 """
 import argparse
+import json
 import shutil
 import time
 
@@ -28,6 +29,7 @@ import pandas as pd
 
 import config
 from src import klasik as K
+from src.hacim import hacimlere_uygula
 from src.data_utils import imwrite_any, load_or_create_split, read_image, read_mask
 from src.metrics import slice_metrics
 from src.utils import tqdm
@@ -128,14 +130,14 @@ def summarize(per_slice: pd.DataFrame, info: dict) -> pd.DataFrame:
 
 def write_markdown(summary: pd.DataFrame, path):
     lines = [
-        "| Yöntem | Tür | Dice (tümörlü kesit) | IoU (tümörlü kesit) | Dice (hasta bazlı) | HD95 medyan (px) "
-        "| Tespit duyarlılık | Tespit özgüllük | Süre (ms/kesit) | Parametre (M) |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Yöntem | Tür | Dice (tümörlü kesit) | IoU (tümörlü kesit) | Dice (tüm kesitler) | Dice (hasta bazlı) "
+        "| HD95 medyan (px) | Tespit duyarlılık | Tespit özgüllük | Süre (ms/kesit) | Parametre (M) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for _, r in summary.iterrows():
         lines.append(
             f"| {r.yontem} | {r.tur} | {r.dice_tumorlu_kesit:.3f} ± {r.dice_tumorlu_kesit_std:.3f} "
-            f"| {r.iou_tumorlu_kesit:.3f} | {r.dice_hasta_bazli:.3f} ± {r.dice_hasta_bazli_std:.3f} "
+            f"| {r.iou_tumorlu_kesit:.3f} | {r.dice_tum_kesitler:.3f} | {r.dice_hasta_bazli:.3f} ± {r.dice_hasta_bazli_std:.3f} "
             f"| {r.hd95_medyan_piksel:.1f} | {r.tespit_duyarlilik:.3f} | {r.tespit_ozgulluk:.3f} "
             f"| {r.ms_kesit:.1f} | {r.parametre_milyon:.2f} |"
         )
@@ -195,7 +197,7 @@ def fig_examples(test_df, preds, methods, per_slice, out):
 
 
 def fig_distribution(per_slice, methods, out):
-    fig, axes = plt.subplots(1, 2, figsize=(max(13, 2.2 * len(methods) * 2), 4.8))
+    fig, axes = plt.subplots(2, 1, figsize=(max(10, 1.6 * len(methods)), 9))
     labels = [config.MODEL_LABELS[m].replace(" (", "\n(").replace(" + ", "\n+ ") for m in methods]
     data = [per_slice[(per_slice.method == m) & (per_slice.gt_area > 0)].dice for m in methods]
     axes[0].boxplot(data, showmeans=True)
@@ -219,11 +221,12 @@ def fig_distribution(per_slice, methods, out):
 
 def fig_bars(summary, out):
     metrics = [("dice_tumorlu_kesit", "Dice\n(tümörlü kesit)"), ("iou_tumorlu_kesit", "IoU\n(tümörlü kesit)"),
-               ("dice_hasta_bazli", "Dice\n(hasta bazlı)"), ("tespit_ozgulluk", "Tespit\nözgüllüğü")]
+               ("dice_tum_kesitler", "Dice\n(tüm kesitler)"), ("dice_hasta_bazli", "Dice\n(hasta bazlı)"),
+               ("tespit_duyarlilik", "Tespit\nduyarlılığı"), ("tespit_ozgulluk", "Tespit\nözgüllüğü")]
     x = np.arange(len(metrics))
     w = 0.8 / len(summary)
     colors = ["#B0B8C4", "#8D99AE", "#F4A261", "#2A9D8F", "#457B9D", "#E63946", "#1D3557", "#6D597A", "#14213D"]
-    fig, ax = plt.subplots(figsize=(13, 5))
+    fig, ax = plt.subplots(figsize=(15, 5.5))
     for i, (_, r) in enumerate(summary.iterrows()):
         vals = [r[k] for k, _ in metrics]
         b = ax.bar(x + (i - (len(summary) - 1) / 2) * w, vals, w, label=r.yontem,
@@ -318,6 +321,20 @@ def main():
         print(f"{config.MODEL_LABELS[m]} çalışıyor...")
         preds[m], info[m] = predict_fn(fn, test_df, config.MODEL_LABELS[m])
 
+    # Komşu kesit tutarlılığı (ayar_3b.py ile doğrulamada seçilen ayarlarla)
+    ayar_yolu = config.CHECKPOINT_DIR / "hacim_ayar.json"
+    if ayar_yolu.exists():
+        ayar = json.loads(ayar_yolu.read_text(encoding="utf-8"))
+        for m, a in ayar.items():
+            if m in preds:
+                t0 = time.perf_counter()
+                preds[f"{m}_3b"] = [postprocess(p) for p in hacimlere_uygula(test_df, preds[m], **a["parametre"])]
+                ek = 1000 * (time.perf_counter() - t0) / len(test_df)
+                info[f"{m}_3b"] = {**info[m], "ms_per_slice": info[m]["ms_per_slice"] + ek}
+                print(f"{config.MODEL_LABELS[m + '_3b']} uygulandı (ayar: {a['parametre']})")
+    else:
+        print("Not: hacim_ayar.json yok (python ayar_3b.py); komşu kesit tutarlılığı atlandı.")
+
     try:
         import torch
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -350,7 +367,7 @@ def main():
 
     best = summary.sort_values("dice_tumorlu_kesit").method.iloc[-1]
     # Görsel karşılaştırmada okunabilirlik için seçili yöntemler gösterilir.
-    goster = [m for m in ["otsu", "kmeans", "chan_vese", "rf"] if m in methods]
+    goster = [m for m in ["otsu", "kmeans", "chan_vese", "rf", "rf_3b"] if m in methods]
     dl_var = [m for m in config.MODEL_NAMES if m in methods]
     if dl_var:
         goster.append(summary[summary.method.isin(dl_var)].sort_values("dice_tumorlu_kesit").method.iloc[-1])

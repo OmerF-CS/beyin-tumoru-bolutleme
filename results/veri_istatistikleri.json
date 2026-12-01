@@ -1,0 +1,33 @@
+{
+  "hasta_sayisi": 110,
+  "kesit_sayisi": 3929,
+  "tumorlu_kesit": 1373,
+  "tumorsuz_kesit": 2556,
+  "tumorlu_oran_yuzde": 34.95,
+  "goruntu_boyutu": [
+    256,
+    256,
+    3
+  ],
+  "tumor_alani_ortalama_piksel": 1931.4,
+  "tumor_alani_medyan_piksel": 1529.0,
+  "tumor_piksel_orani_yuzde (tumorlu kesitlerde)": 2.95,
+  "hasta_basina_kesit_ortalama": 35.7,
+  "bolme": {
+    "train": {
+      "hasta": 78,
+      "kesit": 2753,
+      "tumorlu_kesit": 962
+    },
+    "val": {
+      "hasta": 16,
+      "kesit": 627,
+      "tumorlu_kesit": 230
+    },
+    "test": {
+      "hasta": 16,
+      "kesit": 549,
+      "tumorlu_kesit": 181
+    }
+  }
+}

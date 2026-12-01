@@ -1,0 +1,40 @@
+{
+  "rf": {
+    "parametre": {
+      "yaricap": 3,
+      "min_alan": 200,
+      "buyuk_alan": 800
+    },
+    "dogrulama_once": {
+      "dice_tum_kesitler": 0.6314759373487028,
+      "dice_tumorlu_kesit": 0.6866757074679852,
+      "tespit_duyarlilik": 0.9521739130434783,
+      "tespit_ozgulluk": 0.5994962216624685
+    },
+    "dogrulama_sonra": {
+      "dice_tum_kesitler": 0.8072142750282046,
+      "dice_tumorlu_kesit": 0.6527102193160188,
+      "tespit_duyarlilik": 0.8608695652173913,
+      "tespit_ozgulluk": 0.8967254408060453
+    }
+  },
+  "chan_vese": {
+    "parametre": {
+      "yaricap": 3,
+      "min_alan": 200,
+      "buyuk_alan": 1000000000
+    },
+    "dogrulama_once": {
+      "dice_tum_kesitler": 0.525015395447196,
+      "dice_tumorlu_kesit": 0.6355854475886603,
+      "tespit_duyarlilik": 0.8652173913043478,
+      "tespit_ozgulluk": 0.4609571788413098
+    },
+    "dogrulama_sonra": {
+      "dice_tum_kesitler": 0.6722727198487091,
+      "dice_tumorlu_kesit": 0.6326738928049592,
+      "tespit_duyarlilik": 0.8304347826086956,
+      "tespit_ozgulluk": 0.6952141057934509
+    }
+  }
+}
