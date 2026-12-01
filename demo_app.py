@@ -293,5 +293,16 @@ if __name__ == "__main__":
     if args.kontrol:
         self_check()
     else:
-        build_ui().launch(server_name="127.0.0.1", server_port=args.port, share=args.share,
+        import socket
+
+        port = args.port
+        for aday in range(args.port, args.port + 20):  # port doluysa (eski demo açık) sıradakini dene
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if s.connect_ex(("127.0.0.1", aday)) != 0:
+                    port = aday
+                    break
+        if port != args.port:
+            print(f"Not: {args.port} portu kullanımda (eski bir demo açık olabilir); {port} kullanılıyor.")
+        print(f"Demo adresi: http://127.0.0.1:{port}")
+        build_ui().launch(server_name="127.0.0.1", server_port=port, share=args.share,
                           inbrowser=True, allowed_paths=[str(config.DEMO_DIR)])
