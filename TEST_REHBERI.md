@@ -5,8 +5,8 @@ Bu rehber projeyi kendi bilgisayarınızda farklı derinliklerde sınamanız iç
 | Seviye | Ne gösterir? | Veri seti | Süre |
 |---|---|---|---|
 | **0. Canlı demo** | Yöntemlerin herhangi bir MR kesitindeki çıktısı, ara adımlar, tıklama ile bölütleme | Gerekmez | ~1 dk |
-| **1. Otomatik kontrol** | Kurulum, 31 birim testi ve tüm kod hattının uçtan uca çalıştığı | Gerekmez | ~1 dk |
-| **2. Sonuçları yeniden üretme** | Rapordaki sonuç tablosunun bu koddan çıktığı | Gerekir | ~3–5 dk |
+| **1. Otomatik kontrol** | Kurulum, 34 birim testi ve tüm kod hattının uçtan uca çalıştığı | Gerekmez | ~1 dk |
+| **2. Sonuçları yeniden üretme** | Rapordaki sonuç tablosunun bu koddan çıktığı | Gerekir | ~3 dk |
 | **3. Tam deney** | Random Forest'ın yeniden eğitimi dahil tüm deneyin baştan tekrarı | Gerekir | ~5–15 dk |
 | **4. İsteğe bağlı** | Derin öğrenme (U-Net) karşılaştırması | Gerekir | GPU'da saatler |
 
@@ -57,7 +57,7 @@ Klasik yöntemlerin parametreleri sabittir ve sonuçları deterministiktir. Rand
 
 ## Seviye 3 – Tam deney
 
-**`run_all.bat`**: veri keşfi, Random Forest eğitimi (CPU, birkaç dakika) ve tüm yöntemlerin değerlendirilmesi. Random Forest sabit bir rastgele tohumla eğitildiği için sonuçlar aynı ya da çok yakın çıkar. Sadece hızlı bir deneme isterseniz: `hizli_test.bat` (20 hastayla, çıktılar ayrı klasöre yazılır).
+**`run_all.bat`**: zip'in açılması, veri keşfi, Random Forest eğitimi (CPU, ~3,4 dk), komşu kesit ayarı (~2 dk) ve tüm yöntemlerin değerlendirilmesi; toplam ~10 dk. Random Forest sabit bir rastgele tohumla eğitildiği için sonuçlar aynı ya da çok yakın çıkar. Sadece hızlı bir deneme isterseniz: `hizli_test.bat` (20 hastayla, çıktılar ayrı klasöre yazılır).
 
 ## Seviye 4 – İsteğe bağlı derin öğrenme
 

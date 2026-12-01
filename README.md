@@ -3,9 +3,25 @@
 Bilgisayarlı Görü dersi projesi. FLAIR MR kesitlerinde alt dereceli glioma (LGG) bölgesi, **derin öğrenme kullanmadan**, klasik görüntü işleme ve bilgisayarlı görü yöntemleriyle piksel düzeyinde bölütlenir. Bunun için eşikleme, kümeleme, morfoloji, simetri analizi, aktif kontur, watershed, doku öznitelikleri ve Random Forest kullanılır.
 
 - Tüm hat **CPU'da çalışır**. GPU veya PyTorch gerekmez, kurulum birkaç yüz MB tutar.
-- Tam deney (öznitelik çıkarımı, Random Forest eğitimi ve 6 yöntemin değerlendirilmesi) sıradan bir dizüstü bilgisayarda **dakikalar** sürer.
+- Tam deney (zip açma, öznitelik çıkarımı, Random Forest eğitimi, komşu kesit ayarı ve 8 yöntemin değerlendirilmesi) ekran kartı olmayan bir dizüstü bilgisayarda **yaklaşık 10 dakika** sürer.
 - **Canlı demo:** görüntü yüklenir, maske anında çizilir. İstenirse hattın ara adımları tek tek gösterilir ya da tümörün üzerine **tıklanarak** etkileşimli bölütleme yapılır.
 - U-Net tabanlı derin öğrenme modelleri **isteğe bağlı bir karşılaştırma** olarak durur (bkz. §9).
+
+## Sonuçlar (16 test hastası, 549 kesit)
+
+| Yöntem | Dice (tümörlü kesit) | Dice (tüm kesitler) | Dice (hasta bazlı) | Tespit duyarlılığı | Tespit özgüllüğü |
+|---|---|---|---|---|---|
+| Çok seviyeli Otsu | 0.508 | 0.208 | 0.256 | 1.000 | 0.060 |
+| K-ortalamalar | 0.547 | 0.209 | 0.274 | 1.000 | 0.043 |
+| Asimetri + histerezis | 0.604 | 0.532 | 0.517 | 0.895 | 0.497 |
+| Asimetri + watershed | 0.606 | 0.535 | 0.510 | 0.895 | 0.500 |
+| Asimetri + Chan–Vese | 0.606 | 0.535 | 0.522 | 0.890 | 0.500 |
+| Öznitelik + Random Forest | **0.712** | 0.570 | 0.635 | 0.972 | 0.500 |
+| Random Forest + komşu kesit | 0.674 | **0.778** | **0.645** | 0.867 | **0.829** |
+| Asimetri + Chan–Vese + komşu kesit | 0.588 | 0.704 | 0.558 | 0.773 | 0.761 |
+
+Tam tablo (IoU, HD95, süre): [`results/sonuclar.md`](results/sonuclar.md). Şekiller: [`results/figures/`](results/figures/).
+Komşu kesit tutarlılığı (`src/hacim.py`): tek kesitte beliren ve komşu kesitlerde karşılığı olmayan küçük lekeler silinir; ayarlar yalnızca doğrulama hastalarında seçilir (`ayar_3b.py`).
 
 > **Değerlendirici iseniz:** Projeyi kendi bilgisayarınızda sınamak için **[TEST_REHBERI.md](TEST_REHBERI.md)** dosyasına bakın. Kısaca: `kurulum.bat`, ardından `kontrol_et.bat` veya `demo_baslat.bat`.
 
@@ -69,6 +85,8 @@ beyin-tumoru-bolutleme/
 ├── config.py            # yollar, yöntem adları, ayarlar
 ├── explore_data.py      # veri istatistikleri + örnek görseller
 ├── rf_egit.py           # Random Forest eğitimi (CPU, dakikalar)
+├── veri_hazirla.py      # Kaggle zip'ini bulup data/ klasörüne açar
+├── ayar_3b.py           # komşu kesit ayarlarının doğrulamada seçimi
 ├── evaluate.py          # tüm yöntemlerin test kümesinde karşılaştırılması
 ├── demo_app.py          # canlı demo (Gradio)
 ├── kontrol_et.py        # veri gerektirmeyen otomatik kontrol
@@ -80,13 +98,14 @@ beyin-tumoru-bolutleme/
 ├── src/
 │   ├── klasik.py        # klasik bilgisayarlı görü yöntemleri
 │   ├── rf.py            # öznitelik + Random Forest
+│   ├── hacim.py         # komşu kesit tutarlılığı (son işleme)
 │   ├── yontemler.py     # tüm yöntemlerin kaydı
 │   ├── data_utils.py    # veri okuma, hasta bazlı bölme
 │   ├── metrics.py       # Dice, IoU, HD95
 │   ├── sentetik.py      # test için gerçekçi yapay MR üretici
 │   ├── visualize.py     # maske bindirme
 │   └── models.py, dataset.py, losses.py   # (isteğe bağlı) derin öğrenme
-└── tests/               # 31 birim testi (pytest)
+└── tests/               # 34 birim testi (pytest)
 ```
 
 ## 3. Kurulum
@@ -108,16 +127,18 @@ python kontrol_et.py --hizli
 
 1. Kaggle'dan **LGG MRI Segmentation** veri setini indirin:
    https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation
-2. Zip'i proje içindeki `data/` klasörüne açın. İndirilenler, Masaüstü veya Belgeler içine "Tümünü ayıkla" ile açmanız da yeterli; kod `kaggle_3m` klasörünü kendisi bulur.
+2. İnen `archive.zip` dosyasını İndirilenler'de bırakmanız yeterli: `run_all.bat` (veya `python veri_hazirla.py`) onu bulup `data/` klasörüne açar. Zip'i kendiniz açtıysanız kod `kaggle_3m` klasörünü İndirilenler, Masaüstü veya Belgeler içinde de bulur.
 
 Veri seti 110 hastadan 3929 kesit ve uzman maskeleri içerir (Buda vd., 2019). Görüntüler 256×256 piksel ve 3 kanallıdır (kontrast öncesi, FLAIR, kontrast sonrası). Başka bir yerdeyse betiklere `--data-dir YOL` verin. Türkçe karakterli yollar desteklenir.
 
 ## 5. Çalıştırma
 
 ```bash
+python veri_hazirla.py     # Kaggle zip'ini data/ klasörüne açar (~1 dk)
 python explore_data.py     # veri istatistikleri ve örnek görseller
-python rf_egit.py          # Random Forest eğitimi (CPU, birkaç dakika)
-python evaluate.py         # tüm yöntemlerin test kümesinde karşılaştırılması
+python rf_egit.py          # Random Forest eğitimi (CPU, ~3,4 dk)
+python ayar_3b.py          # komşu kesit ayarı, yalnızca doğrulama hastaları (~2 dk)
+python evaluate.py         # tüm yöntemlerin test kümesinde karşılaştırılması (~3 dk)
 python demo_app.py         # canlı demo
 ```
 
