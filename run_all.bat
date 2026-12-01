@@ -5,6 +5,9 @@ if exist venv\Scripts\activate.bat call venv\Scripts\activate.bat
 REM Klasik bilgisayarli goru deneyi: veri kesfi, Random Forest egitimi, degerlendirme.
 REM GPU gerekmez; CPUda birkac dakika surer.
 
+echo === 0/3 Veri seti hazirligi (zip varsa otomatik acilir) ===
+python veri_hazirla.py || goto :error
+
 echo === 1/3 Veri kesfi ===
 python explore_data.py || goto :error
 
