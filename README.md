@@ -95,6 +95,7 @@ beyin-tumoru-bolutleme/
 ├── *.bat / *.sh         # kurulum ve başlatma betikleri
 ├── requirements.txt     # klasik hat (hafif)
 ├── requirements-dl.txt  # isteğe bağlı derin öğrenme
+├── teslim_belgeleri/    # sunum (.pptx)
 ├── src/
 │   ├── klasik.py        # klasik bilgisayarlı görü yöntemleri
 │   ├── rf.py            # öznitelik + Random Forest
@@ -208,6 +209,8 @@ python paketle.py --ekle Rapor.docx Sunum.pptx
 ```
 
 `teslim/BeyinTumoruBolutleme_teslim.zip` dosyası oluşur. İçinde kod, Random Forest modeli, sonuçlar, `split.csv` ve demo örnekleri bulunur. Veri seti ve `venv` pakete girmez.
+
+Sunum `teslim_belgeleri/Beyin_Tumoru_Bolutleme_Birlesik_Sunum.pptx` dosyasındadır (21 slayt). Yöntemlerin ayrıntılı açıklaması, sık sorulan sorular ve terimler sözlüğü slaytların konuşmacı notlarındadır.
 
 ## 11. Sorun giderme
 
